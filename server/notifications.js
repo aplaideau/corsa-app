@@ -15,6 +15,7 @@ const TYPES = {
   car_asleep: "Voiture en veille pendant la charge",
   charge_interrupted: "Charge interrompue",
   charge_fast: "Charge rapide",
+  charge_problem: "Problème de charge",
   battery_low: "Batterie basse",
   technical: "Problème technique",
   update: "Mise à jour installée",
@@ -119,7 +120,7 @@ function createNotifier({ dataDir, subject = "mailto:corsa-app@localhost", log =
  * Surveille l'état de la voiture (cache psacc) et détecte les événements de charge et de batterie.
  * `getStatus()` renvoie {level, autonomy, chargeStatus, plugged, moving, threshold} ou lance une erreur.
  */
-function startVehicleMonitor({ notifier, getStatus, getMailError, isRental = () => false, intervalMs = 120000, statePath, log = console }) {
+function startVehicleMonitor({ notifier, getStatus, getMailError, isRental = () => false, guardHandlingStart = () => false, intervalMs = 120000, statePath, log = console }) {
   const loadState = () => { try { return JSON.parse(fs.readFileSync(statePath, "utf8")); } catch (e) { return {}; } };
   const saveState = (st) => fs.writeFileSync(statePath, JSON.stringify(st));
   let failingSince = null;
@@ -180,8 +181,14 @@ function startVehicleMonitor({ notifier, getStatus, getMailError, isRental = () 
       st.pendingStop = { count: ((st.pendingStop && st.pendingStop.count) || 0) + 1, newer: Boolean((st.pendingStop && st.pendingStop.newer) || newer) };
       if (st.pendingStop.count >= 2 && st.pendingStop.newer) {
         const reached = v.level >= Math.min(threshold, 100) - 2 || v.chargeStatus === "Finished";
-        if (st.sessionFast) {
+        const atLimit = threshold < 100 && v.level >= threshold - 2;
+        if (v.plugged && guardHandlingStart() && v.level < threshold - 2) {
+          // arrêt juste après le branchement : la charge est relancée automatiquement (charge-guard)
+        } else if (st.sessionFast) {
           await chargeNotify("charge_done", "Charge rapide terminée",
+            `Batterie à ${v.level} %${v.autonomy ? ` · ${v.autonomy} km d'autonomie` : ""}.`, { tag: "charge" });
+        } else if (atLimit && v.plugged) {
+          await chargeNotify("charge_done", "Limite atteinte · tu peux débrancher",
             `Batterie à ${v.level} %${v.autonomy ? ` · ${v.autonomy} km d'autonomie` : ""}.`, { tag: "charge" });
         } else if (reached) {
           await chargeNotify("charge_done", "Charge terminée",

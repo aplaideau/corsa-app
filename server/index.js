@@ -619,8 +619,19 @@ async function readVehicleStatus() {
   };
 }
 
+// relance au branchement, arrêt vérifié à la limite (en plus de psacc)
+const { startChargeGuard } = require("./charge-guard");
+const chargeGuard = startChargeGuard({
+  getStatus: readVehicleStatus,
+  getVin,
+  psacc,
+  notifier,
+  statePath: path.join(DATA_DIR, "charge-guard.json"),
+});
+
 startVehicleMonitor({
   notifier,
+  guardHandlingStart: chargeGuard.handlingStart,
   intervalMs: Math.max(10, Number(MONITOR_SECONDS) || 120) * 1000,
   statePath: path.join(DATA_DIR, "monitor.json"),
   getMailError: () => {
